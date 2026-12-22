@@ -1,5 +1,5 @@
-"""The monitor's state (sqlite in the data dir): the latest status, every event (the audit trail), reverts, the block
-list and the requests the web interface leaves for the monitor."""
+"""The monitor's state (sqlite in the data dir): the latest status, every scan and event (the activity log),
+reverts, the block list and the requests the web interface leaves for the monitor."""
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -8,10 +8,30 @@ from .. import config
 
 # states that need a person: the red banner, the alert sound, syslog WARNING
 ALARM = ("changed", "fighting", "revert-failed", "no-baseline", "error", "session", "system-changed")
-# worst first: a check's state is its worst finding. A config change (put back or not) outranks a session or a
+# worst first: a scan's state is its worst finding. A config change (put back or not) outranks a session or a
 # system change, so a revert's result is never hidden behind them.
 STATES = ["revert-failed", "fighting", "no-baseline", "error", "reverted", "changed", "session", "system-changed",
           "busy", "baseline", "same"]
+# how each state shows in Recent Activity and Logs: badge, Bootstrap colour, text, icon
+LABELS = {
+    "same": ("OK", "success", "No Changes", "check-circle"),
+    "changed": ("CHANGED", "warning", "Changes detected", "exclamation-triangle"),
+    "reverted": ("REVERTED", "info", "Reverted to baseline", "arrow-counterclockwise"),
+    "revert-failed": ("FAILED", "danger", "Revert failed", "x-octagon"),
+    "fighting": ("FIGHTING", "danger", "Changed again after reverts", "x-octagon"),
+    "session": ("SESSION", "warning", "Unknown session", "person-exclamation"),
+    "system-changed": ("SYSTEM", "warning", "Users, keys or PHP files changed", "file-earmark-diff"),
+    "no-baseline": ("NO BASELINE", "secondary", "No baseline", "question-circle"),
+    "baseline": ("BASELINE", "primary", "Baseline captured", "camera"),
+    "error": ("ERROR", "danger", "Error", "x-circle"),
+    "busy": ("BUSY", "secondary", "Busy", "hourglass"),
+    "settings": ("INFO", "secondary", "Settings", "gear"),
+    "request": ("INFO", "secondary", "Revert to baseline requested", "hand-index"),
+    "monitoring": ("INFO", "secondary", "Monitoring", "activity"),
+    "blocklist": ("BLOCKLIST", "info", "Block list", "slash-circle"),
+    "agent": ("AGENT", "info", "Reconnect agent", "plug"),
+}
+KEEP_EVENTS = 5000
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS status (
@@ -50,6 +70,15 @@ CREATE TABLE IF NOT EXISTS jobs (
     output TEXT NOT NULL DEFAULT ''
 );
 """
+# columns added since the first release (added to an existing database on start)
+STATUS_COLUMNS = {
+    "revert_wanted": "INTEGER NOT NULL DEFAULT 0",
+    "probe_wanted": "INTEGER NOT NULL DEFAULT 0",
+    "http_status": "TEXT NOT NULL DEFAULT ''",      # online, offline or '' (not known yet)
+    "ssh_status": "TEXT NOT NULL DEFAULT ''",
+    "failures": "INTEGER NOT NULL DEFAULT 0",       # scans in a row that ended in error or revert-failed
+    "revert_blocked": "INTEGER NOT NULL DEFAULT 0", # a revert failed: no timed revert until a person reverts or re-baselines
+}
 
 
 def now():
@@ -61,6 +90,15 @@ def connect():
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA journal_mode=WAL")
     db.executescript(SCHEMA)
+    have = {r["name"] for r in db.execute("PRAGMA table_info(status)")}
+    with db:
+        for col, decl in STATUS_COLUMNS.items():
+            if col not in have:
+                try:
+                    db.execute(f"ALTER TABLE status ADD COLUMN {col} {decl}")
+                except sqlite3.OperationalError as e:     # the web app and the monitor both start at once
+                    if "duplicate column" not in str(e):
+                        raise
     return db
 
 
@@ -68,45 +106,78 @@ def status(db):
     return db.execute("SELECT * FROM status WHERE id = 1").fetchone()
 
 
+WANTS = {"baseline": "baseline_wanted", "check": "check_wanted", "revert": "revert_wanted", "probe": "probe_wanted"}
+
+
 def want(db, what):
-    col = {"baseline": "baseline_wanted", "check": "check_wanted"}[what]
     with db:
-        db.execute(f"UPDATE status SET {col} = 1 WHERE id = 1")
+        db.execute(f"UPDATE status SET {WANTS[what]} = 1 WHERE id = 1")
 
 
 def due(db, cfg, at=None):
-    """What the monitor runs now: baseline (asked for), check or enforce (asked for, or the timer), or None.
-    A revert that failed is not tried again on the timer (it could lock the team out each time)."""
+    """What the monitor runs now: baseline, probe (Reconnect Agent), revert (Revert to Baseline), check or enforce
+    (Scan Now, or the timer while monitoring runs), or None.
+    After a failed revert the timer keeps scanning but does not revert again: only a person starts another one."""
     s = status(db)
     if s["baseline_wanted"]:
         return "baseline"
     if not cfg["pfsense_host"]:
         return None
+    if s["probe_wanted"]:
+        return "probe"
+    if s["revert_wanted"]:
+        return "revert"
+    enforce = cfg["enforcement_enabled"] or cfg["rule_lock"]
+    if s["check_wanted"]:
+        return "enforce" if enforce else "check"
+    if not cfg["monitoring_enabled"] or s["state"] == "no-baseline":
+        return None
     at = at if at is not None else time.time()
     last = (datetime.strptime(s["last_run"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
             if s["last_run"] else 0)
-    timed = s["state"] != "no-baseline" and at - last >= max(30, int(cfg["check_interval"]))
-    if s["check_wanted"] or timed:
-        enforce = cfg["enforcement_enabled"] or cfg["rule_lock"]
-        if s["state"] == "revert-failed" and not s["check_wanted"]:
-            enforce = False                             # keep watching, but only a person starts another revert
-        return "enforce" if enforce else "check"
-    return None
+    if at - last < max(10, int(cfg["check_interval"])):
+        return None
+    return "enforce" if enforce and not s["revert_blocked"] else "check"
+
+
+CLAIMS = {"baseline": "baseline_wanted", "probe": "probe_wanted", "revert": "revert_wanted",
+          "check": "check_wanted", "enforce": "check_wanted"}
+
+
+def claim(db, action):
+    """The monitor has picked the request up: clear it now, so a click made while it runs is kept for next time."""
+    with db:
+        db.execute(f"UPDATE status SET {CLAIMS[action]} = 0 WHERE id = 1")
 
 
 def record(db, action, state, detail):
-    """A check's result. An event when something new happened, not for every timed check that finds it again.
-    Returns True when an event was added."""
+    """A scan's result: the status, and a line in the activity log (every scan, as the dashboard lists them).
+    Failures counts scans in a row that ended in error or revert-failed (a clean result resets it). A failed revert
+    blocks timed reverts until a person reverts by hand or captures a new baseline."""
     stamp, detail = now(), detail[:8000]
-    last = db.execute("SELECT state, detail FROM events ORDER BY id DESC LIMIT 1").fetchone()
-    new = action == "baseline" or state == "reverted" or last is None or (last["state"], last["detail"]) != (state, detail)
+    failed = state in ("error", "revert-failed")
+    clean = state in ("same", "reverted", "baseline")
+    blocked = ("1" if state == "revert-failed" else
+               "0" if action in ("revert", "baseline") and state in ("reverted", "baseline", "same") else "revert_blocked")
     with db:
-        db.execute("UPDATE status SET last_run = ?, state = ?, detail = ?, "
-                   + ("baseline_wanted = 0" if action == "baseline" else "check_wanted = 0") + " WHERE id = 1",
-                   (stamp, state, detail))
-        if new:
-            db.execute("INSERT INTO events (at, state, detail) VALUES (?, ?, ?)", (stamp, state, detail))
-    return new
+        db.execute(f"UPDATE status SET last_run = ?, state = ?, detail = ?, revert_blocked = {blocked}, "
+                   "failures = CASE WHEN ? THEN failures + 1 WHEN ? THEN 0 ELSE failures END WHERE id = 1",
+                   (stamp, state, detail, failed, clean))
+        db.execute("INSERT INTO events (at, state, detail) VALUES (?, ?, ?)", (stamp, state, detail))
+        db.execute("DELETE FROM events WHERE id <= (SELECT MAX(id) FROM events) - ?", (KEEP_EVENTS,))
+
+
+def set_links(db, http=None, ssh=None):
+    with db:
+        if http is not None:
+            db.execute("UPDATE status SET http_status = ? WHERE id = 1", ("online" if http else "offline",))
+        if ssh is not None:
+            db.execute("UPDATE status SET ssh_status = ? WHERE id = 1", ("online" if ssh else "offline",))
+
+
+def done_probe(db):
+    with db:
+        db.execute("UPDATE status SET probe_wanted = 0 WHERE id = 1")
 
 
 def log_event(db, state, detail):

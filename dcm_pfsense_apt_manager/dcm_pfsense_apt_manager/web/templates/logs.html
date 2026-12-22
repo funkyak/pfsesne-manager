@@ -1,8 +1,31 @@
 {% extends "base.html" %}
-{% block title %}Logs - DCM Pfsense APT Manager{% endblock %}
+{% block title %}Logs{% endblock %}
 {% block content %}
-<h1>Logs</h1>
-<p class="hint">The audit trail: every change found, every revert, baseline, block list push and settings change
-  (newest first). The same goes to logs/dcm-apt-manager.log and, if it is on, to syslog.</p>
-{% include "events.html" %}
+<h1 class="page-title"><i class="bi bi-journal-text"></i>Logs</h1>
+<div class="panel">
+  <div class="panel-head"><i class="bi bi-list-ul"></i>Activity Log
+    <div class="btn-group btn-group-sm ms-auto" role="group" aria-label="Filter">
+      <a class="btn btn-outline-secondary {{ 'active' if level == 'all' }}" href="{{ url_for('logs') }}">All</a>
+      <a class="btn btn-outline-secondary {{ 'active' if level == 'changes' }}" href="{{ url_for('logs', level='changes') }}">Changes</a>
+      <a class="btn btn-outline-danger {{ 'active' if level == 'alerts' }}" href="{{ url_for('logs', level='alerts') }}">Alerts</a>
+    </div></div>
+  <div class="panel-body">
+    <p class="form-text mt-0">Every scan, change, revert, baseline, block list push and settings change, newest first (the last 500).
+      The same goes to logs/dcm-apt-manager.log and, when it is on, to syslog.</p>
+    {% if events %}
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th class="col-time">Time</th><th class="col-level">Level</th><th>Event</th></tr></thead>
+      <tbody>{% for e in events %}
+        {% set l = labels.get(e.state, (e.state | upper, 'secondary', e.state, 'circle')) %}
+        <tr data-bs-toggle="collapse" data-bs-target="#lg{{ e.id }}" role="button">
+          <td class="text-nowrap"><span data-utc="{{ e.at }}">{{ e.at }}</span></td>
+          <td><span class="mini bg-{{ l[1] }} {{ 'text-dark' if l[1] in ('warning', 'info') else 'text-white' }}">{{ l[0] }}</span></td>
+          <td><i class="bi bi-{{ l[3] }} text-{{ l[1] }} me-1"></i>{{ l[2] }}{% set first = e.detail.split('\n')[0] %}{% if first %} <span class="text-secondary">- {{ first[:140] }}</span>{% endif %}</td>
+        </tr>
+        <tr class="collapse" id="lg{{ e.id }}"><td colspan="3"><pre class="log-detail">{{ e.detail[:6000] }}</pre></td></tr>
+      {% endfor %}</tbody>
+    </table>
+    {% else %}<p class="text-secondary mb-0">Nothing yet.</p>{% endif %}
+  </div>
+</div>
 {% endblock %}

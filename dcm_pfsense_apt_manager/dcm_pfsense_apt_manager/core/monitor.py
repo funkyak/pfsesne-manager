@@ -66,6 +66,18 @@ class Monitor:
 
     def run(self, action):
         cfg = config.load()
+        if action == "probe":
+            try:
+                http_ok, ssh_ok, detail = engine.probe(cfg)
+            except Exception as e:                     # noqa: BLE001  never loop on a broken probe
+                http_ok, ssh_ok, detail = False, False, f"{e.__class__.__name__}: {e}"
+            finally:
+                state.done_probe(self.db)
+            state.set_links(self.db, http_ok, ssh_ok)
+            state.log_event(self.db, "agent", detail)
+            self.say(cfg, "agent", "online" if http_ok and ssh_ok else "error", detail)
+            return "agent"
+        before = state.status(self.db)["state"]
         try:
             if action == "baseline":
                 fp = engine.take_baseline(cfg)
@@ -79,7 +91,10 @@ class Monitor:
         except Exception as e:                         # noqa: BLE001  never stop the monitor
             st, detail = "error", f"{e.__class__.__name__}: {e}"
             log.error(traceback.format_exc())
-        if state.record(self.db, action, st, detail) or st in state.ALARM:
+        state.record(self.db, action, st, detail)
+        if cfg["pfsense_host"]:
+            state.set_links(self.db, *engine.links(cfg))
+        if st != before or st in state.ALARM or action in ("baseline", "revert"):
             self.say(cfg, "pfsense", st, detail)
         return st
 
@@ -108,6 +123,7 @@ class Monitor:
                 state.finish_job(self.db, job["id"], False, f"the monitor failed: {e}")
         action = state.due(self.db, config.load())
         if action:
+            state.claim(self.db, action)
             self.run(action)
 
     def forever(self):

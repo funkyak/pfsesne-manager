@@ -24,6 +24,8 @@ DEFAULTS = {
     "ssh_password": "",                   # empty: the web password (unless a key is set)
     "ssh_key_path": "",                   # a private key file inside the container
     "ssh_port": 22,
+    # monitoring (Start / Stop Monitoring on the dashboard): timed scans every check_interval seconds
+    "monitoring_enabled": False,
     # enforcement
     "enforcement_enabled": False,
     "enforcement_method": "ssh",          # ssh (recommended) or webapi
@@ -31,8 +33,11 @@ DEFAULTS = {
     "rule_lock": False,                   # put firewall rules back even when enforcement is off
     "max_reverts_per_hour": 3,
     "deadman_minutes": 5,
-    # hardening
+    # hardening (the Hardening page)
+    "watch_sessions": True,               # session monitoring: SSH and GUI logins from unknown addresses
     "allowed_session_ips": "",            # addresses or networks allowed to be logged in (one per line)
+    "watch_users": True,                  # system user auditing: accounts and authorized_keys
+    "watch_files": True,                  # PHP integrity: the GUI's PHP, include files, package pages, rc scripts
     # alerts and logs
     "alert_sound": True,
     "syslog_enabled": False,

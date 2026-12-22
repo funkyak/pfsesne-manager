@@ -1,37 +1,51 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}DCM Pfsense APT Manager{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <title>{% block title %}Dashboard{% endblock %} - DCM Pfsense APT Manager</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='dcm.css') }}">
 </head>
 <body>
-<header>
-  <a class="brand" href="{{ url_for('dashboard') }}">DCM Pfsense APT Manager</a>
-  <nav>
-    <a href="{{ url_for('dashboard') }}">Dashboard</a>
-    <a href="{{ url_for('baseline_page') }}">Baseline</a>
-    <a href="{{ url_for('logs') }}">Logs</a>
-    <a href="{{ url_for('blocklist_page') }}">Block list</a>
-    <a href="{{ url_for('settings') }}">Settings</a>
-  </nav>
-</header>
-<main>
+{% set page = request.endpoint %}
+<nav class="dcm-nav d-flex flex-wrap align-items-center">
+  <a class="dcm-brand py-2" href="{{ url_for('dashboard') }}"><i class="bi bi-shield-fill"></i>DCM Pfsense APT Manager</a>
+  {% if cfg.pfsense_host %}<span class="dcm-host">| {{ cfg.pfsense_host }}</span>{% endif %}
+  <ul class="nav ms-auto">
+    <li class="nav-item"><a class="nav-link {{ 'active' if page == 'dashboard' }}" href="{{ url_for('dashboard') }}"><i class="bi bi-speedometer2"></i>Dashboard</a></li>
+    <li class="nav-item"><a class="nav-link {{ 'active' if page == 'baselines' }}" href="{{ url_for('baselines') }}"><i class="bi bi-archive"></i>Baselines</a></li>
+    <li class="nav-item"><a class="nav-link {{ 'active' if page == 'logs' }}" href="{{ url_for('logs') }}"><i class="bi bi-journal-text"></i>Logs</a></li>
+    <li class="nav-item"><a class="nav-link {{ 'active' if page == 'settings' }}" href="{{ url_for('settings') }}"><i class="bi bi-gear"></i>Settings</a></li>
+    <li class="nav-item"><a class="nav-link {{ 'active' if page == 'hardening' }}" href="{{ url_for('hardening') }}"><i class="bi bi-shield"></i>Hardening</a></li>
+  </ul>
+</nav>
+<main class="container-fluid px-3 pb-4">
   {% if alarm %}
-  <div class="banner alarm" role="alert" data-alarm data-sound="{{ 'on' if sound else 'off' }}">
-    <strong>Needs a person:</strong> {{ cfg.pfsense_host }} is <strong>{{ st.state }}</strong> (checked {{ st.last_run }} UTC).
-    <a href="{{ url_for('dashboard') }}">See what changed</a>
+  <div class="alert alert-danger d-flex align-items-center gap-2 mt-3 mb-0" role="alert" data-alarm data-sound="{{ 'on' if sound else 'off' }}">
+    <i class="bi bi-exclamation-octagon-fill"></i>
+    <div><strong>{{ labels.get(st.state, (st.state,))[0] }}:</strong> {{ cfg.pfsense_host }} needs attention (scan at <span data-utc="{{ st.last_run }}">{{ st.last_run }}</span>).
+      <a class="alert-link" href="{{ url_for('logs', level='alerts') }}">See what changed</a></div>
   </div>
   {% endif %}
   {% if default_pw %}
-  <div class="banner error" role="alert">The web login is still admin / admin: change it in <a href="{{ url_for('settings') }}">Settings</a>.</div>
+  <div class="alert alert-warning d-flex align-items-center gap-2 mt-3 mb-0" role="alert">
+    <i class="bi bi-exclamation-triangle-fill"></i>
+    <div>The web login is still the default (admin / admin). Change it in <a class="alert-link" href="{{ url_for('settings') }}#web-login">Settings</a>.</div>
+  </div>
   {% endif %}
   {% with msgs = get_flashed_messages(with_categories=true) %}
-  {% for cat, m in msgs %}<div class="banner {{ 'error' if cat == 'error' else 'ok' }}" role="{{ 'alert' if cat == 'error' else 'status' }}">{{ m }}</div>{% endfor %}
+  {% for cat, m in msgs %}
+  <div class="alert alert-{{ cat if cat in ('danger', 'success', 'info', 'secondary', 'warning') else 'info' }} alert-dismissible fade show mt-3 mb-0" role="{{ 'alert' if cat == 'danger' else 'status' }}">
+    {{ m }}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+  </div>
+  {% endfor %}
   {% endwith %}
   {% block content %}{% endblock %}
 </main>
+<script src="{{ url_for('static', filename='vendor/bootstrap.bundle.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
 <script src="{{ url_for('static', filename='alarm.js') }}" defer></script>
 </body>
 </html>

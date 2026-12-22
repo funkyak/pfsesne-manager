@@ -144,11 +144,22 @@ def test_failed_revert_not_retried_on_the_timer(mods, monkeypatch):
     config, engine, state, _, _ = mods
     cfg, fw = setup_fw(mods, monkeypatch, enforcement_enabled=True)
     db = state.connect()
+    assert state.due(db, cfg) is None                         # monitoring stopped: no timed scans
+    cfg["monitoring_enabled"] = True
     assert state.due(db, cfg) == "enforce"
     state.record(db, "enforce", "revert-failed", "x")
     with db:
         db.execute("UPDATE status SET last_run = '2000-01-01 00:00:00'")
     assert state.due(db, cfg) == "check"                     # still watched, not reverted again on the timer
+    state.record(db, "check", "changed", "config differs from the baseline")
+    with db:
+        db.execute("UPDATE status SET last_run = '2000-01-01 00:00:00'")
+    assert state.due(db, cfg) == "check"                     # a later check does not lift the block
+    assert state.status(db)["failures"] == 1                 # nor reset the failure count
+    state.record(db, "revert", "reverted", "back")           # a person reverted: timed enforcement again
+    with db:
+        db.execute("UPDATE status SET last_run = '2000-01-01 00:00:00'")
+    assert state.due(db, cfg) == "enforce" and state.status(db)["failures"] == 0
     state.want(db, "check")
     assert state.due(db, cfg) == "enforce"
 
@@ -201,13 +212,13 @@ def test_web_basic_auth_csrf_and_pages(mods):
     bad = {"Authorization": "Basic " + base64.b64encode(b"admin:nope").decode()}
     assert c.get("/").status_code == 401 and c.get("/", headers=bad).status_code == 401
     page = c.get("/", headers=good).get_data(as_text=True)
-    assert "still admin / admin" in page
-    for path in ("/baseline", "/logs", "/settings", "/blocklist", "/api/status"):
+    assert "still the default (admin / admin)" in page and "Monitoring Status" in page and "STOPPED" in page
+    for path in ("/baselines", "/logs", "/logs?level=alerts", "/settings", "/hardening", "/api/status"):
         assert c.get(path, headers=good).status_code == 200, path
     token = re.search(r'name="csrf" value="([^"]+)"', c.get("/settings", headers=good).get_data(as_text=True)).group(1)
     assert c.post("/blocklist", data={"entries": "2001:db8::bad"}, headers=good).status_code == 400   # no token
     assert c.post("/blocklist", data={"entries": "203.0.113.7\n2001:db8::bad", "csrf": token}, headers=good).status_code == 302
-    assert "2 entries (1 IPv4, 1 IPv6)" in c.get("/blocklist", headers=good).get_data(as_text=True)
+    assert "2 entries (1 IPv4, 1 IPv6)" in c.get("/hardening", headers=good).get_data(as_text=True)
     r = c.post("/settings", headers=good, data={
         "csrf": token, "pfsense_host": "192.0.2.10", "pfsense_username": "admin", "pfsense_password": "gui",
         "pfsense_web_port": "443", "ssh_port": "22", "check_interval": "60", "max_reverts_per_hour": "3",
@@ -217,3 +228,65 @@ def test_web_basic_auth_csrf_and_pages(mods):
     assert c.get("/", headers=good).status_code == 401
     new = {"Authorization": "Basic " + base64.b64encode(b"admin:n3w-pass").decode()}
     assert "192.0.2.10" in c.get("/", headers=new).get_data(as_text=True)
+
+
+def test_revert_button_and_hardening_toggles(mods, monkeypatch):
+    config, engine, state, _, monitor = mods
+    cfg, fw = setup_fw(mods, monkeypatch)
+    db = state.connect()
+    engine.take_baseline(cfg)
+    calls = []
+
+    def fake_change(*a, **k):
+        calls.append(1)
+        fw.xml = XML                                               # the restore worked
+    monkeypatch.setattr(engine, "safe_change", fake_change)
+    monkeypatch.setattr(engine, "links", lambda cfg: (True, False))
+    fw.xml = XML.replace("<aliases></aliases>", "<aliases><alias><name>x</name></alias></aliases>")
+    m = monitor.Monitor(db)
+    assert m.run("check") == "changed" and not calls                  # enforcement off: reported only
+    state.want(db, "revert")
+    assert state.due(db, config.load()) == "revert"
+    m.tick()
+    s = state.status(db)
+    assert calls and s["state"] == "reverted" and not s["revert_wanted"]
+    assert s["http_status"] == "online" and s["ssh_status"] == "offline"
+    fw.system += ["FILE|/usr/local/www/index.php|bad"]
+    fw.sessions += ["ssh|203.0.113.9"]
+    assert engine.check(db, config.load())[0] == "session"
+    cfg = config.load()
+    cfg.update(watch_sessions=False, watch_files=False)
+    config.save(cfg)
+    assert engine.check(db, config.load())[0] == "same"              # both switched off
+    cfg["watch_files"] = True
+    config.save(cfg)
+    assert engine.check(db, config.load())[0] == "system-changed"
+    assert state.status(db)["failures"] == 0
+    with monkeypatch.context() as mp:
+        mp.setattr(engine, "check", lambda *a: (_ for _ in ()).throw(engine.ManagerError("down")))
+        m.run("check")
+        m.run("check")
+    assert state.status(db)["failures"] == 2
+
+
+def test_forced_revert_ignores_hourly_limit_and_click_during_run_is_kept(mods, monkeypatch):
+    config, engine, state, _, monitor = mods
+    cfg, fw = setup_fw(mods, monkeypatch, max_reverts_per_hour=1, enforcement_enabled=True)
+    db = state.connect()
+    engine.take_baseline(cfg)
+    monkeypatch.setattr(engine, "safe_change", lambda *a, **k: None)
+    monkeypatch.setattr(engine, "links", lambda cfg: (True, True))
+    fw.xml = XML.replace("<type>pass</type>", "<type>block</type>")
+    assert engine.check(db, cfg, "enforce")[0] == "revert-failed"   # fake restore did nothing: counted
+    assert engine.check(db, cfg, "enforce")[0] == "fighting"        # the limit stops automatic ones
+    assert engine.check(db, cfg, "revert")[0] == "revert-failed"    # a person's revert still runs
+    m = monitor.Monitor(db)
+    state.want(db, "check")
+    orig = m.run
+
+    def run_and_click(action):
+        state.want(db, "check")                                      # Scan Now clicked while this runs
+        return orig(action)
+    m.run = run_and_click
+    m.tick()
+    assert state.status(db)["check_wanted"] == 1

@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Hardening{% endblock %}
+{% block content %}
+<h1 class="page-title"><i class="bi bi-shield"></i>Hardening</h1>
+<form method="post">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="row g-4">
+  <div class="col-12 col-xl-6"><div class="panel h-100">
+    <div class="panel-head"><i class="bi bi-people"></i>Session Monitoring</div>
+    <div class="panel-body">
+      <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" role="switch" id="watch_sessions" name="watch_sessions" {{ 'checked' if cfg.watch_sessions }}>
+        <label class="form-check-label" for="watch_sessions">Alert on SSH and web GUI sessions from unknown addresses</label></div>
+      <label class="form-label" for="allowed_session_ips">Allowed addresses or networks (one per line; this manager always is)</label>
+      <textarea class="form-control mono" id="allowed_session_ips" name="allowed_session_ips" rows="3">{{ cfg.allowed_session_ips }}</textarea>
+    </div></div></div>
+  <div class="col-12 col-xl-6"><div class="panel h-100">
+    <div class="panel-head"><i class="bi bi-person-check"></i>System User Auditing</div>
+    <div class="panel-body">
+      <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" role="switch" id="watch_users" name="watch_users" {{ 'checked' if cfg.watch_users }}>
+        <label class="form-check-label" for="watch_users">Alert on new, removed or changed system accounts and SSH authorized_keys</label></div>
+      <p class="form-text mb-0">Compared with the list taken with the baseline (every account in /etc/master.passwd, its uid and shell).</p>
+    </div></div></div>
+  <div class="col-12 col-xl-6"><div class="panel h-100">
+    <div class="panel-head"><i class="bi bi-filetype-php"></i>PHP Integrity</div>
+    <div class="panel-body">
+      <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" role="switch" id="watch_files" name="watch_files" {{ 'checked' if cfg.watch_files }}>
+        <label class="form-check-label" for="watch_files">Alert when a web GUI PHP file, include file, package page or rc script changes</label></div>
+      <p class="form-text mb-0">SHA-256 of every file, compared with the baseline. A pfSense update changes them: capture a new baseline after one.</p>
+    </div></div></div>
+  <div class="col-12 col-xl-6"><div class="panel h-100">
+    <div class="panel-head"><i class="bi bi-lock"></i>Firewall Rule Locking</div>
+    <div class="panel-body">
+      <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" role="switch" id="rule_lock" name="rule_lock" {{ 'checked' if cfg.rule_lock }}>
+        <label class="form-check-label" for="rule_lock">Put the baseline back when the firewall rules change, even with enforcement mode off</label></div>
+      <p class="form-text mb-0">Session, user and PHP findings are alerts only: only the config can be put back.</p>
+    </div></div></div>
+</div>
+<input type="hidden" name="never_block" value="{{ cfg.never_block }}">
+<input type="hidden" name="blocklist_alias" value="{{ cfg.blocklist_alias }}">
+<div class="mt-4"><button class="btn btn-primary"><i class="bi bi-save me-1"></i>Save Hardening</button></div>
+</form>
+
+<div class="panel mt-4" id="blocklist">
+  <div class="panel-head"><i class="bi bi-slash-circle"></i>Block List <span class="badge text-bg-secondary">{{ rows | length }} entries ({{ rows | length - v6 }} IPv4, {{ v6 }} IPv6)</span></div>
+  <div class="panel-body">
+    <p class="form-text mt-0">IPv4 and IPv6 addresses and networks. The firewall gets one alias and two floating rules at the top (every interface,
+      IPv4 and IPv6, both directions, logged). Nothing wider than a /8 (IPv6 /32), and never the firewall's own address, this manager's address or
+      the never-block list. A push backs up first, keeps the dead-man, refuses a firewall that is off its baseline, and becomes the new baseline. SSH only.</p>
+    <div class="row g-4">
+      <div class="col-12 col-xl-5">
+        <form method="post" action="{{ url_for('blocklist_add') }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label class="form-label" for="entries">Add (one per line)</label>
+          <textarea class="form-control mono" id="entries" name="entries" rows="4" placeholder="203.0.113.7&#10;198.51.100.0/24&#10;2001:db8::bad&#10;2001:db8:dead::/48"></textarea>
+          <label class="form-label mt-2" for="note">Reason</label><input class="form-control" id="note" name="note">
+          <button class="btn btn-primary mt-2"><i class="bi bi-plus-circle me-1"></i>Add</button>
+        </form>
+        <div class="d-flex flex-wrap gap-2 align-items-center mt-4">
+          <form method="post" action="{{ url_for('blocklist_job', kind='preview') }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+            <button class="btn btn-outline-info"><i class="bi bi-eye me-1"></i>Preview</button></form>
+          <form method="post" action="{{ url_for('blocklist_job', kind='push') }}" class="d-flex gap-2 align-items-center"><input type="hidden" name="csrf" value="{{ csrf }}">
+            <div class="form-check mb-0"><input class="form-check-input" type="checkbox" id="confirm" name="confirm" value="yes"><label class="form-check-label" for="confirm">I have looked at the preview</label></div>
+            <button class="btn btn-danger"><i class="bi bi-upload me-1"></i>Push</button></form>
+        </div>
+        <form method="post" action="{{ url_for('hardening') }}" class="mt-4">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          {% for k in ['watch_sessions', 'watch_users', 'watch_files', 'rule_lock'] %}{% if cfg[k] %}<input type="hidden" name="{{ k }}" value="on">{% endif %}{% endfor %}
+          <input type="hidden" name="allowed_session_ips" value="{{ cfg.allowed_session_ips }}">
+          <div class="row">
+            <div class="col-md-5 mb-2"><label class="form-label" for="blocklist_alias">Alias name</label>
+              <input class="form-control mono" id="blocklist_alias" name="blocklist_alias" value="{{ cfg.blocklist_alias }}"></div>
+            <div class="col-md-7 mb-2"><label class="form-label" for="never_block">Never block (one per line)</label>
+              <textarea class="form-control mono" id="never_block" name="never_block" rows="2">{{ cfg.never_block }}</textarea></div>
+          </div>
+          <button class="btn btn-outline-secondary btn-sm"><i class="bi bi-save me-1"></i>Save block list settings</button>
+        </form>
+      </div>
+      <div class="col-12 col-xl-7">
+        {% if jobs %}
+        <h6>Previews and pushes</h6>
+        <table class="table table-sm align-middle">
+          <tbody>{% for j in jobs %}
+            <tr><td class="text-nowrap"><span data-utc="{{ j.asked_at }}">{{ j.asked_at }}</span></td><td>{{ j.kind }}</td>
+              <td><span class="mini {{ 'bg-danger text-white' if j.state == 'failed' else ('bg-secondary text-white' if j.state in ('waiting', 'running') else 'bg-success text-white') }}">{{ j.state | upper }}</span>
+                <pre class="log-detail mb-0 mt-1">{{ j.output }}</pre></td></tr>
+          {% endfor %}</tbody>
+        </table>
+        {% endif %}
+        <h6>Entries</h6>
+        {% if rows %}
+        <table class="table table-sm align-middle mb-0">
+          <thead><tr><th>Entry</th><th>Reason</th><th>Added</th><th></th></tr></thead>
+          <tbody>{% for r in rows %}
+            <tr><td class="mono">{{ r.entry }}</td><td>{{ r.note }}</td><td class="small text-nowrap"><span data-utc="{{ r.added_at }}">{{ r.added_at }}</span></td>
+              <td class="text-end"><form method="post" action="{{ url_for('blocklist_remove', entry_id=r.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+                <button class="btn btn-outline-danger btn-sm" aria-label="Remove {{ r.entry }}"><i class="bi bi-trash"></i></button></form></td></tr>
+          {% endfor %}</tbody>
+        </table>
+        {% else %}<p class="text-secondary mb-0">No entries.</p>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

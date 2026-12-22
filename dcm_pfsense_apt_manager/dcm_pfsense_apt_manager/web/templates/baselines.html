@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Baselines{% endblock %}
+{% block content %}
+<h1 class="page-title"><i class="bi bi-archive"></i>Baselines</h1>
+<div class="panel">
+  <div class="panel-head"><i class="bi bi-check2-square"></i>Current Baseline
+    <form class="ms-auto" method="post" action="{{ url_for('action', what='baseline') }}" data-confirm="Make the firewall's running config the new baseline?">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/baselines">
+      <button class="btn btn-info btn-sm"><i class="bi bi-camera me-1"></i>Capture Baseline</button></form></div>
+  <div class="panel-body">
+    <p class="form-text mt-0">The known-good configuration: the whole config.xml and, over SSH, the system accounts, SSH keys and the
+      hash of every web GUI PHP file and rc script. Capture it when the firewall is as it should be; the old one is kept below.</p>
+    {% if st.baseline_wanted %}<div class="alert alert-info py-2"><i class="bi bi-hourglass-split me-1"></i>Capturing...</div>{% endif %}
+    {% if base %}
+    <table class="w-100 info-table">
+      <tr><td>Baseline ID:</td><td class="mono">{{ base.id or 'n/a' }}</td></tr>
+      <tr><td>Captured:</td><td><span data-utc="{{ base.taken[:4] }}-{{ base.taken[4:6] }}-{{ base.taken[6:8] }} {{ base.taken[9:11] }}:{{ base.taken[11:13] }}:{{ base.taken[13:15] }}">{{ base.taken }}</span></td></tr>
+      <tr><td>Status:</td><td><span class="mini bg-{{ {'MATCHES': 'success', 'CHANGED': 'danger'}.get(base_status, 'secondary') }} text-white">{{ base_status }}</span></td></tr>
+      <tr><td>Captured over:</td><td>{{ {'ssh': 'SSH', 'webapi': 'Web API'}.get(base.method, 'SSH') }}</td></tr>
+      <tr><td>Config fingerprint (SHA-256):</td><td class="mono small">{{ base.fp }}</td></tr>
+      <tr><td>Users, keys and PHP files:</td><td>{{ (base.system | length) ~ ' entries' if base.system is not none else 'not captured (Web API)' }}</td></tr>
+    </table>
+    {% else %}
+    <div class="alert alert-secondary mb-0"><i class="bi bi-dash-circle me-1"></i>No baseline yet.</div>
+    {% endif %}
+  </div>
+</div>
+<div class="row g-4 mt-0">
+  <div class="col-12 col-xl-7"><div class="panel h-100">
+    <div class="panel-head"><i class="bi bi-clock-history"></i>Earlier Baselines</div>
+    <div class="panel-body">
+      {% if old %}
+      <table class="table table-sm align-middle mb-0">
+        <thead><tr><th>Captured</th><th>Baseline ID</th><th>Fingerprint</th></tr></thead>
+        <tbody>{% for o in old %}
+          <tr><td class="text-nowrap">{{ o.taken or o.name[9:] }}</td><td class="mono small">{{ o.id[:13] or 'n/a' }}</td><td class="mono small">{{ o.fp[:16] }}...</td></tr>
+        {% endfor %}</tbody>
+      </table>
+      {% else %}<p class="text-secondary mb-0">None.</p>{% endif %}
+    </div></div></div>
+  <div class="col-12 col-xl-5"><div class="panel h-100">
+    <div class="panel-head"><i class="bi bi-file-earmark-diff"></i>Evidence (changed configs)</div>
+    <div class="panel-body">
+      {% if evidence %}<ul class="list-unstyled mb-0">{% for e in evidence %}<li class="mono small py-1">evidence/{{ e }}/config.xml</li>{% endfor %}</ul>
+      {% else %}<p class="text-secondary mb-0">None.</p>{% endif %}
+      <p class="form-text mb-0 mt-2">In the data directory (the dcm-data volume).</p>
+    </div></div></div>
+</div>
+{% endblock %}

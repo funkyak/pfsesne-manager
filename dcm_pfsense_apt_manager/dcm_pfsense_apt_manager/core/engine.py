@@ -17,6 +17,7 @@ import secrets
 import json
 import re
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -165,6 +166,43 @@ def strangers(sessions, allowed, me):
     return out
 
 
+# --- reconnect agent ------------------------------------------------------------------------------------------------
+
+def links(cfg):
+    """(http_ok, ssh_ok): do the GUI and SSH ports answer."""
+    return (port_open(cfg["pfsense_host"], int(cfg["pfsense_web_port"])),
+            port_open(cfg["pfsense_host"], int(cfg["ssh_port"])))
+
+
+def probe(cfg):
+    """Log in both ways now. Returns (http_ok, ssh_ok, detail)."""
+    out = []
+    try:
+        r = ssh(cfg)
+        try:
+            uid = r.check("id -u").strip()
+        finally:
+            r.close()
+        ssh_ok = True
+        out.append(f"SSH: logged in as {config.ssh_login(cfg)[0]}" + ("" if uid == "0" else
+                                                                       f" (uid {uid}, not root: enforcement needs root)"))
+    except ERRORS as e:
+        ssh_ok = False
+        out.append(f"SSH: {e}")
+    if cfg["pfsense_password"]:
+        try:
+            web(cfg)
+            http_ok = True
+            out.append(f"Web GUI: logged in as {cfg['pfsense_username']}")
+        except ERRORS as e:
+            http_ok = False
+            out.append(f"Web GUI: {e}")
+    else:
+        http_ok = links(cfg)[0]
+        out.append("Web GUI: " + ("answers" if http_ok else "does not answer") + " (no web password set, not logged in)")
+    return http_ok, ssh_ok, "\n".join(out)
+
+
 # --- baseline ------------------------------------------------------------------------------------------------------
 
 def take_baseline(cfg):
@@ -190,7 +228,8 @@ def take_baseline(cfg):
         old.rmdir()
         b.rename(old)
     b.mkdir(mode=0o700)
-    files = {"config.xml": xml, "fingerprint": fingerprint(xml) + "\n", "taken": stamp() + "\n"}
+    files = {"config.xml": xml, "fingerprint": fingerprint(xml) + "\n", "taken": stamp() + "\n",
+             "id": str(uuid.uuid4()) + "\n", "method": ("ssh" if system is not None else "webapi") + "\n"}
     if system is not None:
         files["system.txt"] = "\n".join(system) + "\n"
     for name, text in files.items():
@@ -205,6 +244,8 @@ def baseline():
         return None
     return {"fp": (b / "fingerprint").read_text().strip(), "xml": (b / "config.xml").read_text(),
             "taken": (b / "taken").read_text().strip() if (b / "taken").exists() else "",
+            "id": (b / "id").read_text().strip() if (b / "id").exists() else "",
+            "method": (b / "method").read_text().strip() if (b / "method").exists() else "",
             "system": (b / "system.txt").read_text().splitlines() if (b / "system.txt").exists() else None}
 
 
@@ -221,21 +262,26 @@ def check(db, cfg, action="check"):
         r = ssh(cfg)
         try:
             sessions, system, me = watch(r)
-            s = strangers(sessions, [x for x in cfg["allowed_session_ips"].splitlines() if x.strip()], me)
-            found.append(("session", "logged in from elsewhere: " + ", ".join(s)) if s else
-                         ("same", "sessions: only this manager"))
-            if base["system"] is None:
+            if cfg["watch_sessions"]:
+                s = strangers(sessions, [x for x in cfg["allowed_session_ips"].splitlines() if x.strip()], me)
+                found.append(("session", "logged in from elsewhere: " + ", ".join(s)) if s else
+                             ("same", "sessions: only this manager"))
+            kinds = tuple(k for k, on in (("USER|", cfg["watch_users"]), ("KEY|", cfg["watch_users"]),
+                                          ("FILE|", cfg["watch_files"])) if on)
+            system = [x for x in system if x.startswith(kinds)] if kinds else []
+            if kinds and base["system"] is None:
                 found.append(("system-changed", "the baseline has no user and file list (taken over the Web API): "
                                                 "capture a new baseline over SSH"))
-            else:
-                gone = sorted(set(base["system"]) - set(system))
-                new = sorted(set(system) - set(base["system"]))
+            elif kinds:
+                wanted = [x for x in base["system"] if x.startswith(kinds)]
+                gone = sorted(set(wanted) - set(system))
+                new = sorted(set(system) - set(wanted))
                 if gone or new:
                     found.append(("system-changed", f"{len(gone) + len(new)} line(s) of users, SSH keys and PHP/system "
                                                     "files differ from the baseline"))
                     diff += ["system - " + x for x in gone][:DIFF_LINES] + ["system + " + x for x in new][:DIFF_LINES]
                 else:
-                    found.append(("same", "users, SSH keys and PHP files as in the baseline"))
+                    found.append(("same", "users, SSH keys and PHP files (as switched on) as in the baseline"))
             now_fp = r.check(FINGERPRINT).strip()
             xml = None if now_fp == base["fp"] else _evidence(db, now_fp, lambda: r.read(CONFIG).decode())
         finally:
@@ -253,8 +299,9 @@ def check(db, cfg, action="check"):
         found.append(("changed", f"config differs from the baseline{' (firewall rules too)' if rules_changed else ''}: "
                                  f"evidence {ev}"))
         diff = masked_diff(base["xml"], xml) + diff
-        if action == "enforce" and (cfg["enforcement_enabled"] or (cfg["rule_lock"] and rules_changed)):
-            found.append(revert(db, cfg, base))
+        if action == "revert" or (action == "enforce" and (cfg["enforcement_enabled"] or
+                                                          (cfg["rule_lock"] and rules_changed))):
+            found.append(revert(db, cfg, base, forced=action == "revert"))
     st = state.worst([s for s, _ in found])
     return st, "\n".join(f"{s}: {d}" for s, d in found) + ("\n" + "\n".join(diff) if diff else "")
 
@@ -274,10 +321,12 @@ def _evidence(db, fp, fetch):
     return xml
 
 
-def revert(db, cfg, base):
+def revert(db, cfg, base, forced=False):
+    """Put the baseline back. The hourly limit stops automatic reverts fighting someone; a person's Revert to
+    Baseline (forced) is not limited, but still counted."""
     at = time.time()
     most = int(cfg["max_reverts_per_hour"])
-    if state.reverts_last_hour(db, at) >= most:
+    if not forced and state.reverts_last_hour(db, at) >= most:
         return ("fighting", f"tried to put it back {most} times in the last hour and it changed again: not reverting "
                             "until a person looks (capture a new baseline, or wait)")
     with db:

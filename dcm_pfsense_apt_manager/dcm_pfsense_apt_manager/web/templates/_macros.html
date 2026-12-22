@@ -1,0 +1,22 @@
+{% macro online(v) -%}
+{% if v == 'online' %}<span class="pill bg-success text-white"><i class="bi bi-check-circle"></i>ONLINE</span>
+{% elif v == 'offline' %}<span class="pill bg-danger text-white"><i class="bi bi-x-circle"></i>OFFLINE</span>
+{% else %}<span class="pill bg-secondary text-white"><i class="bi bi-question-circle"></i>UNKNOWN</span>{% endif %}
+{%- endmacro %}
+{% macro activity(events, labels, open_first=false) -%}
+<div class="activity">
+{% for e in events %}
+  {% set l = labels.get(e.state, (e.state | upper, 'secondary', e.state, 'circle')) %}
+  <div class="row-line" data-bs-toggle="collapse" data-bs-target="#ev{{ e.id }}" role="button" aria-expanded="false" aria-controls="ev{{ e.id }}">
+    <i class="bi bi-{{ l[3] }} text-{{ l[1] }}"></i>
+    <span class="mini bg-{{ l[1] }} {{ 'text-dark' if l[1] in ('warning', 'info') else 'text-white' }}">{{ l[0] }}</span>
+    <span>{{ l[2] }}</span>
+    <span class="when" data-utc="{{ e.at }}" data-time-only>{{ e.at[11:] }}</span>
+    <i class="bi bi-chevron-down"></i>
+  </div>
+  <div class="collapse" id="ev{{ e.id }}"><pre>{{ e.detail[:4000] }}</pre></div>
+{% else %}
+  <p class="text-secondary mb-0">No activity yet.</p>
+{% endfor %}
+</div>
+{%- endmacro %}

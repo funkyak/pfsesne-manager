@@ -1,29 +1,112 @@
 {% extends "base.html" %}
+{% from "_macros.html" import online, activity %}
+{% block title %}Dashboard{% endblock %}
 {% block content %}
-<h1>Dashboard</h1>
+<h1 class="page-title"><i class="bi bi-speedometer"></i>Dashboard</h1>
 {% if not cfg.pfsense_host %}
-<div class="card"><p>No firewall yet. Enter its details in <a href="{{ url_for('settings') }}">Settings</a>, then capture a baseline.</p></div>
-{% else %}
-<div class="card">
-  <p><strong>Firewall:</strong> <span class="mono">{{ cfg.pfsense_host }}</span>
-    &nbsp; <strong>Method:</strong> {{ 'SSH' if cfg.enforcement_method == 'ssh' else 'Web API' }}
-    &nbsp; <strong>Checked every</strong> {{ cfg.check_interval }} s</p>
-  <p><strong>Baseline:</strong> {% if base %}captured {{ base.taken }} (UTC){% else %}<span class="tag bad">none</span> - capture one{% endif %}</p>
-  <p><strong>Enforcement mode:</strong>
-    {% if cfg.enforcement_enabled %}<span class="tag good">ON</span> changes are put back at once{% else %}<span class="tag">OFF</span> changes are reported only{% endif %}
-    {% if cfg.rule_lock %} &nbsp; <span class="tag good">Rule lock ON</span>{% endif %}</p>
-  <form method="post" action="{{ url_for('action', what='enforce-off' if cfg.enforcement_enabled else 'enforce-on') }}" class="inline">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="{{ '' if cfg.enforcement_enabled else 'danger' }}">{{ 'Turn enforcement off' if cfg.enforcement_enabled else 'Turn enforcement on' }}</button>
-  </form>
-  <form method="post" action="{{ url_for('action', what='check') }}" class="inline">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><button>Check now</button>
-  </form>
-</div>
-<h2>Last check{% if st.last_run %}: {{ st.last_run }} UTC{% endif %}</h2>
-{% if st.check_wanted or st.baseline_wanted %}<p><span class="tag wait">waiting for the monitor</span></p>{% endif %}
-{% if st.state %}<p><span class="tag {{ 'bad' if alarm else 'good' }}">{{ st.state }}</span></p><pre>{{ st.detail }}</pre>{% else %}<p>Not checked yet.</p>{% endif %}
+<div class="alert alert-info"><i class="bi bi-info-circle me-2"></i>No firewall yet: enter its address and credentials in <a class="alert-link" href="{{ url_for('settings') }}">Settings</a>, then capture a baseline.</div>
 {% endif %}
-<h2>Recent events</h2>
-{% include "events.html" %}
+<div class="row g-4">
+  <div class="col-12 col-md-6 col-xl-3"><div class="stat-card">
+    <i class="bi bi-activity stat-icon text-primary"></i>
+    <div class="stat-title">Monitoring Status</div>
+    {% if cfg.monitoring_enabled %}<span class="pill rounded-pill bg-success text-white"><i class="bi bi-play-circle"></i>RUNNING</span>
+    {% else %}<span class="pill rounded-pill bg-danger text-white"><i class="bi bi-x-circle"></i>STOPPED</span>{% endif %}
+  </div></div>
+  <div class="col-12 col-md-6 col-xl-3"><div class="stat-card">
+    <i class="bi bi-shield-check stat-icon text-warning"></i>
+    <div class="stat-title">Enforcement Mode</div>
+    {% if cfg.enforcement_enabled %}<span class="pill bg-warning text-dark"><i class="bi bi-exclamation-triangle"></i>ENABLED</span>
+    {% else %}<span class="pill bg-secondary text-white"><i class="bi bi-pause-circle"></i>DISABLED</span>{% endif %}
+    <div class="mt-2">
+      <span class="mini bg-dark text-white">{{ cfg.check_interval }}s</span>
+      <span class="mini bg-info text-dark">{{ 'SSH' if cfg.enforcement_method == 'ssh' else 'WEB API' }}</span>
+      {% if cfg.rule_lock %}<span class="mini bg-primary text-white">RULE LOCK</span>{% endif %}
+    </div>
+  </div></div>
+  <div class="col-12 col-md-6 col-xl-3"><div class="stat-card">
+    {% set bcol = {'MATCHES': 'success', 'CHANGED': 'danger', 'NONE': 'secondary', 'UNKNOWN': 'secondary'}[base_status] %}
+    <i class="bi bi-{{ 'check-circle' if base_status == 'MATCHES' else ('exclamation-circle' if base_status == 'CHANGED' else 'question-circle') }} stat-icon text-{{ bcol }}"></i>
+    <div class="stat-title">Baseline Status</div>
+    <span class="pill bg-{{ bcol }} text-white"><i class="bi bi-{{ 'check-circle' if base_status == 'MATCHES' else 'exclamation-triangle' if base_status == 'CHANGED' else 'dash-circle' }}"></i>{{ base_status }}</span>
+  </div></div>
+  <div class="col-12 col-md-6 col-xl-3"><div class="stat-card">
+    <i class="bi bi-clock-history stat-icon text-info"></i>
+    <div class="stat-title">Scan Frequency</div>
+    <div class="stat-value">{{ cfg.check_interval }}s</div>
+  </div></div>
+  <div class="col-12 col-md-6 col-xl-3"><div class="stat-card">
+    <i class="bi bi-calendar-check stat-icon text-success"></i>
+    <div class="stat-title">Last Scan</div>
+    <div>{% if st.last_run %}<span data-utc="{{ st.last_run }}">{{ st.last_run }}</span>{% else %}Never{% endif %}</div>
+  </div></div>
+  <div class="col-12 col-md-6 col-xl-3"><div class="stat-card">
+    <i class="bi bi-globe stat-icon text-{{ 'danger' if st.http_status == 'offline' else 'success' }}"></i>
+    <div class="stat-title">HTTP Status</div>
+    {{ online(st.http_status) }}
+  </div></div>
+  <div class="col-12 col-md-6 col-xl-3"><div class="stat-card">
+    <i class="bi bi-terminal stat-icon text-{{ 'danger' if st.ssh_status == 'offline' else 'success' }}"></i>
+    <div class="stat-title">SSH Status</div>
+    {{ online(st.ssh_status) }}
+  </div></div>
+</div>
+
+<div class="panel mt-4">
+  <div class="panel-head"><i class="bi bi-lightning-charge"></i>Quick Actions</div>
+  <div class="panel-body d-flex flex-wrap gap-2">
+    <form method="post" action="{{ url_for('action', what='scan') }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn btn-scan"><i class="bi bi-search me-1"></i>Scan Now</button></form>
+    <form method="post" action="{{ url_for('action', what='revert') }}" data-confirm="Put the firewall back to the baseline now?"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn btn-warning"><i class="bi bi-arrow-counterclockwise me-1"></i>Revert to Baseline</button></form>
+    {% if cfg.monitoring_enabled %}
+    <form method="post" action="{{ url_for('action', what='monitor-stop') }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn btn-danger"><i class="bi bi-stop-circle me-1"></i>Stop Monitoring</button></form>
+    {% else %}
+    <form method="post" action="{{ url_for('action', what='monitor-start') }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn btn-success"><i class="bi bi-play-circle me-1"></i>Start Monitoring</button></form>
+    {% endif %}
+    <form method="post" action="{{ url_for('action', what='baseline') }}" data-confirm="Make the firewall's running config the new baseline?"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn btn-info"><i class="bi bi-camera me-1"></i>Capture Baseline</button></form>
+    <form method="post" action="{{ url_for('action', what='reconnect') }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn btn-secondary"><i class="bi bi-plug me-1"></i>Reconnect Agent</button></form>
+  </div>
+</div>
+
+<div class="row g-4 mt-0">
+  <div class="col-12 col-xl-6">
+    <div class="panel h-100">
+      <div class="panel-head"><i class="bi bi-info-circle"></i>System Information
+        <button class="btn btn-outline-secondary btn-sm ms-auto" data-bs-toggle="collapse" data-bs-target="#sysdetails" aria-expanded="false" aria-controls="sysdetails"><i class="bi bi-chevron-down"></i> Details</button></div>
+      <div class="panel-body">
+        <table class="w-100 info-table">
+          <tr><td>PFSense Host:</td><td>{{ ('https://' ~ cfg.pfsense_host ~ ('' if cfg.pfsense_web_port == 443 else ':' ~ cfg.pfsense_web_port)) if cfg.pfsense_host else 'not set' }}</td></tr>
+          <tr><td>Baseline ID:</td><td title="{{ base.id if base else '' }}">{{ (base.id[:13] ~ '...') if base and base.id else 'none' }}</td></tr>
+          <tr><td>Failure Count:</td><td><span class="mini {{ 'bg-success' if not st.failures else 'bg-danger' }} text-white">{{ st.failures }}</span></td></tr>
+        </table>
+        <div class="collapse" id="sysdetails">
+          <table class="w-100 info-table">
+            <tr><td>Enforcement method:</td><td>{{ 'SSH' if cfg.enforcement_method == 'ssh' else 'Web API' }}</td></tr>
+            <tr><td>Web GUI user:</td><td>{{ cfg.pfsense_username }}</td></tr>
+            <tr><td>SSH user:</td><td>{{ cfg.ssh_username or cfg.pfsense_username }}{{ ' (key)' if cfg.ssh_key_path else '' }}</td></tr>
+            <tr><td>Baseline captured:</td><td>{% if base %}<span data-utc="{{ base.taken[:4] }}-{{ base.taken[4:6] }}-{{ base.taken[6:8] }} {{ base.taken[9:11] }}:{{ base.taken[11:13] }}:{{ base.taken[13:15] }}">{{ base.taken }}</span>{% else %}never{% endif %}</td></tr>
+            <tr><td>Baseline fingerprint:</td><td class="mono small">{{ base.fp[:24] ~ '...' if base else '' }}</td></tr>
+            <tr><td>Last result:</td><td>{{ labels.get(st.state, (st.state or 'none',))[0] }}</td></tr>
+            <tr><td>Reverts allowed per hour:</td><td>{{ cfg.max_reverts_per_hour }}</td></tr>
+            <tr><td>Version:</td><td>{{ version }}</td></tr>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-xl-6">
+    <div class="panel h-100">
+      <div class="panel-head"><i class="bi bi-clock-history"></i>Recent Activity
+        <button class="btn btn-outline-primary btn-sm ms-auto" data-refresh><i class="bi bi-arrow-clockwise"></i> Refresh</button></div>
+      <div class="panel-body">{{ activity(events, labels) }}
+        <div class="text-end mt-2"><a class="small" href="{{ url_for('logs') }}">All logs <i class="bi bi-arrow-right"></i></a></div>
+      </div>
+    </div>
+  </div>
+</div>
 {% endblock %}
