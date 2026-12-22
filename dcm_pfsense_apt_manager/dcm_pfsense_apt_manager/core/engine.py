@@ -374,7 +374,7 @@ def safe_change(cfg, r, apply, reload_all=False):
     b.chmod(0o600)
     minutes = max(2, int(cfg["deadman_minutes"]))
     r.check(f"mkdir -p {STATE_DIR} && chmod 700 {STATE_DIR}")
-    rc, out, _ = r.run(f"if [ -f {STATE_DIR}/deadman.pid ] && kill -0 $(cat {STATE_DIR}/deadman.pid) 2>/dev/null; "
+    rc, out, _ = r.run(f"if pgrep -f {STATE_DIR}/rollback.sh >/dev/null 2>&1; "
                        f"then echo LIVE; else rm -f {STATE_DIR}/deadman.armed {STATE_DIR}/deadman.pid "
                        f"{STATE_DIR}/deadman.snap; echo IDLE; fi")
     if "LIVE" in out.split():

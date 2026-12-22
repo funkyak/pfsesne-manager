@@ -101,7 +101,7 @@ if (!$addrs) {
 	}
 }
 if ($changed) {
-	ks_after('filter', function () { filter_configure_sync(); });
+	ks_after('filter', function () { mwexec('/etc/rc.filter_configure_sync'); });
 }
 
 foreach ($ks_changes as $c) {
