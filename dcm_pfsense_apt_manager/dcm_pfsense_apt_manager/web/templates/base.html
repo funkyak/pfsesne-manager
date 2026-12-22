@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}DCM Pfsense APT Manager{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+</head>
+<body>
+<header>
+  <a class="brand" href="{{ url_for('dashboard') }}">DCM Pfsense APT Manager</a>
+  <nav>
+    <a href="{{ url_for('dashboard') }}">Dashboard</a>
+    <a href="{{ url_for('baseline_page') }}">Baseline</a>
+    <a href="{{ url_for('logs') }}">Logs</a>
+    <a href="{{ url_for('blocklist_page') }}">Block list</a>
+    <a href="{{ url_for('settings') }}">Settings</a>
+  </nav>
+</header>
+<main>
+  {% if alarm %}
+  <div class="banner alarm" role="alert" data-alarm data-sound="{{ 'on' if sound else 'off' }}">
+    <strong>Needs a person:</strong> {{ cfg.pfsense_host }} is <strong>{{ st.state }}</strong> (checked {{ st.last_run }} UTC).
+    <a href="{{ url_for('dashboard') }}">See what changed</a>
+  </div>
+  {% endif %}
+  {% if default_pw %}
+  <div class="banner error" role="alert">The web login is still admin / admin: change it in <a href="{{ url_for('settings') }}">Settings</a>.</div>
+  {% endif %}
+  {% with msgs = get_flashed_messages(with_categories=true) %}
+  {% for cat, m in msgs %}<div class="banner {{ 'error' if cat == 'error' else 'ok' }}" role="{{ 'alert' if cat == 'error' else 'status' }}">{{ m }}</div>{% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<script src="{{ url_for('static', filename='alarm.js') }}" defer></script>
+</body>
+</html>

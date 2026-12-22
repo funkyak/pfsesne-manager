@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Dashboard</h1>
+{% if not cfg.pfsense_host %}
+<div class="card"><p>No firewall yet. Enter its details in <a href="{{ url_for('settings') }}">Settings</a>, then capture a baseline.</p></div>
+{% else %}
+<div class="card">
+  <p><strong>Firewall:</strong> <span class="mono">{{ cfg.pfsense_host }}</span>
+    &nbsp; <strong>Method:</strong> {{ 'SSH' if cfg.enforcement_method == 'ssh' else 'Web API' }}
+    &nbsp; <strong>Checked every</strong> {{ cfg.check_interval }} s</p>
+  <p><strong>Baseline:</strong> {% if base %}captured {{ base.taken }} (UTC){% else %}<span class="tag bad">none</span> - capture one{% endif %}</p>
+  <p><strong>Enforcement mode:</strong>
+    {% if cfg.enforcement_enabled %}<span class="tag good">ON</span> changes are put back at once{% else %}<span class="tag">OFF</span> changes are reported only{% endif %}
+    {% if cfg.rule_lock %} &nbsp; <span class="tag good">Rule lock ON</span>{% endif %}</p>
+  <form method="post" action="{{ url_for('action', what='enforce-off' if cfg.enforcement_enabled else 'enforce-on') }}" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="{{ '' if cfg.enforcement_enabled else 'danger' }}">{{ 'Turn enforcement off' if cfg.enforcement_enabled else 'Turn enforcement on' }}</button>
+  </form>
+  <form method="post" action="{{ url_for('action', what='check') }}" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><button>Check now</button>
+  </form>
+</div>
+<h2>Last check{% if st.last_run %}: {{ st.last_run }} UTC{% endif %}</h2>
+{% if st.check_wanted or st.baseline_wanted %}<p><span class="tag wait">waiting for the monitor</span></p>{% endif %}
+{% if st.state %}<p><span class="tag {{ 'bad' if alarm else 'good' }}">{{ st.state }}</span></p><pre>{{ st.detail }}</pre>{% else %}<p>Not checked yet.</p>{% endif %}
+{% endif %}
+<h2>Recent events</h2>
+{% include "events.html" %}
+{% endblock %}

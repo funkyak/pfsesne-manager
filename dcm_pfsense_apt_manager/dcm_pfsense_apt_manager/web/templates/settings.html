@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Settings - DCM Pfsense APT Manager{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<form method="post" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2>PFSense firewall</h2>
+  <label for="pfsense_host">Host (IP address)</label><input id="pfsense_host" name="pfsense_host" value="{{ cfg.pfsense_host }}">
+  <label for="pfsense_username">Username (web GUI)</label><input id="pfsense_username" name="pfsense_username" value="{{ cfg.pfsense_username }}">
+  <label for="pfsense_password">Password (web GUI){% if cfg.pfsense_password %} - one is stored: leave empty to keep it{% endif %}</label>
+  <input id="pfsense_password" name="pfsense_password" type="password" autocomplete="new-password">
+  {% if cfg.pfsense_password %}<label class="check"><input type="checkbox" name="clear_pfsense_password"> Remove the stored password</label>{% endif %}
+  <label for="pfsense_web_port">Web GUI port</label><input id="pfsense_web_port" name="pfsense_web_port" value="{{ cfg.pfsense_web_port }}">
+  <label class="check"><input type="checkbox" name="pfsense_verify_tls"{% if cfg.pfsense_verify_tls %} checked{% endif %}> Check the GUI's TLS certificate</label>
+  <h2>SSH credentials (recommended for enforcement)</h2>
+  <p class="small">Empty: the web GUI username and password are used. The user must be root on the firewall (admin, or uid 0).</p>
+  <label for="ssh_username">SSH username</label><input id="ssh_username" name="ssh_username" value="{{ cfg.ssh_username }}">
+  <label for="ssh_password">SSH password{% if cfg.ssh_password %} - one is stored: leave empty to keep it{% endif %}</label>
+  <input id="ssh_password" name="ssh_password" type="password" autocomplete="new-password">
+  {% if cfg.ssh_password %}<label class="check"><input type="checkbox" name="clear_ssh_password"> Remove the stored SSH password</label>{% endif %}
+  <label for="ssh_key_path">SSH key (a private key file in the container, e.g. /keys/pfsense)</label><input id="ssh_key_path" name="ssh_key_path" value="{{ cfg.ssh_key_path }}">
+  <label for="ssh_port">SSH port</label><input id="ssh_port" name="ssh_port" value="{{ cfg.ssh_port }}">
+  <h2>Enforcement</h2>
+  <label class="check"><input type="checkbox" name="enforcement_enabled"{% if cfg.enforcement_enabled %} checked{% endif %}> Enforcement mode: put unauthorized changes back automatically</label>
+  <label for="enforcement_method">Enforcement method</label>
+  <select id="enforcement_method" name="enforcement_method">
+    <option value="ssh"{% if cfg.enforcement_method == 'ssh' %} selected{% endif %}>SSH (recommended: dead-man, no reboot, all hardening checks)</option>
+    <option value="webapi"{% if cfg.enforcement_method == 'webapi' %} selected{% endif %}>Web API (fallback: config only; a restore reboots pfSense)</option>
+  </select>
+  <label for="check_interval">Check every (seconds, 30 or more)</label><input id="check_interval" name="check_interval" value="{{ cfg.check_interval }}">
+  <label class="check"><input type="checkbox" name="rule_lock"{% if cfg.rule_lock %} checked{% endif %}> Firewall rule lock: put the baseline back when the firewall rules change, even with enforcement off</label>
+  <label for="max_reverts_per_hour">Stop reverting after this many reverts in an hour (reported as fighting)</label><input id="max_reverts_per_hour" name="max_reverts_per_hour" value="{{ cfg.max_reverts_per_hour }}">
+  <label for="deadman_minutes">Dead-man: minutes before a change that cannot be proved is undone on the firewall</label><input id="deadman_minutes" name="deadman_minutes" value="{{ cfg.deadman_minutes }}">
+  <h2>Hardening</h2>
+  <label for="allowed_session_ips">Addresses or networks allowed to be logged in (one per line; this manager always is)</label>
+  <textarea id="allowed_session_ips" name="allowed_session_ips" rows="3">{{ cfg.allowed_session_ips }}</textarea>
+  <h2>Alerts and syslog</h2>
+  <label class="check"><input type="checkbox" name="alert_sound"{% if cfg.alert_sound %} checked{% endif %}> Alert sound in the browser</label>
+  <label class="check"><input type="checkbox" name="syslog_enabled"{% if cfg.syslog_enabled %} checked{% endif %}> Send logs to syslog (SIEM)</label>
+  <label for="syslog_host">Syslog host (IPv4, IPv6 or name)</label><input id="syslog_host" name="syslog_host" value="{{ cfg.syslog_host }}">
+  <label for="syslog_port">Syslog port (UDP)</label><input id="syslog_port" name="syslog_port" value="{{ cfg.syslog_port }}">
+  <label for="syslog_level">Log level sent</label>
+  <select id="syslog_level" name="syslog_level">{% for l in ['INFO', 'WARNING', 'ERROR'] %}<option{% if cfg.syslog_level == l %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  <h2>Block list</h2>
+  <label for="blocklist_alias">Alias name on the firewall</label><input id="blocklist_alias" name="blocklist_alias" value="{{ cfg.blocklist_alias }}">
+  <label for="never_block">Never block (addresses or networks, one per line)</label><textarea id="never_block" name="never_block" rows="3">{{ cfg.never_block }}</textarea>
+  <h2>Web interface login ({{ cfg.web_username }})</h2>
+  <label for="current_password">Current password</label><input id="current_password" name="current_password" type="password" autocomplete="current-password">
+  <label for="new_password">New password (empty: unchanged)</label><input id="new_password" name="new_password" type="password" autocomplete="new-password">
+  <button>Save</button>
+</form>
+{% endblock %}
