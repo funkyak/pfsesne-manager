@@ -1,11 +1,11 @@
-# docker compose up -d --build, then open http://127.0.0.1:8080 (user admin; the password is in the log and in
+# docker compose up -d --build, then open http://127.0.0.1:8090 (user admin; the password is in the log and in
 # the data volume's admin-password.txt, or set GUARD_ADMIN_PASSWORD before the first start).
 services:
   guard:
     build: .
     container_name: pfsense-guard
     ports:
-      - "127.0.0.1:${GUARD_PORT:-8080}:5000"      # local only: put a TLS proxy in front to reach it from elsewhere
+      - "127.0.0.1:${GUARD_PORT:-8090}:5000"      # local only: put a TLS proxy in front to reach it from elsewhere
     volumes:
       - guard-data:/data
       - ${GUARD_KEYS:-./keys}:/keys:ro             # SSH private keys for the firewalls (readable by uid 10001)

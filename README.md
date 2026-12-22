@@ -46,7 +46,7 @@ docker compose up -d --build
 docker compose exec guard cat /data/admin-password.txt                     # the first password (user admin)
 ```
 
-Open http://127.0.0.1:8080. There is no default password. To choose the first password instead, set
+Open http://127.0.0.1:8090 (`GUARD_PORT` changes it). There is no default password. To choose the first password instead, set
 `GUARD_ADMIN_PASSWORD` before the first start. The port is bound to 127.0.0.1: to reach it from elsewhere, put a TLS
 proxy in front and set `GUARD_COOKIE_SECURE=1`.
 
