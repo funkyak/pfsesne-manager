@@ -1,0 +1,5 @@
+.git
+keys
+tests
+__pycache__
+*.pyc

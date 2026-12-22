@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Firewalls</h1>
+<p class="hint">Each firewall is kept on a known-good whole config (its baseline). <b>Alert</b> checks it every so many
+  seconds; <b>revert</b> also puts a changed config back at once (a backup first, and a dead-man on the firewall that
+  undoes the revert if the guard cannot log in again). Each check also lists SSH and GUI sessions and compares users,
+  SSH keys and the GUI's PHP files with the baseline (reported, never put back).</p>
+<p><a class="button" href="{{ url_for('fw_edit') }}">Add a firewall</a></p>
+{% if fws %}
+<table>
+  <thead><tr><th>Firewall</th><th>Mode</th><th>Last check</th><th></th></tr></thead>
+  <tbody>
+  {% for f in fws %}
+  <tr>
+    <th><a href="{{ url_for('fw_page', name=f.name) }}">{{ f.name }}</a><br><span class="mono small">{{ f.user }}@{{ f.host }}:{{ f.port }}</span></th>
+    <td>
+      <form method="post" action="{{ url_for('fw_action', name=f.name, action='mode') }}" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="sr" for="mode-{{ loop.index }}">Mode for {{ f.name }}</label>
+        <select id="mode-{{ loop.index }}" name="mode">{% for m in modes %}<option value="{{ m }}"{% if f.mode == m %} selected{% endif %}>{{ m }}</option>{% endfor %}</select>
+        <button class="small">Save</button>
+      </form>
+      <span class="small">every {{ f.every_sec }} s</span>
+    </td>
+    <td>
+      {% if f.baseline_wanted or f.check_wanted %}<span class="tag wait">waiting</span><br>{% endif %}
+      {% if f.last_run %}<span class="small">{{ f.last_run }} UTC</span><br>
+        <span class="tag {{ 'bad' if f.state in alarm_states else ('good' if f.state in ('same', 'reverted', 'baseline') else '') }}">{{ f.state }}</span>
+      {% else %}not yet{% endif %}
+    </td>
+    <td class="actions">
+      {% for action, label in [('check', 'Check now'), ('baseline', 'Take baseline')] %}
+      <form method="post" action="{{ url_for('fw_action', name=f.name, action=action) }}" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">{{ label }}</button>
+      </form>
+      {% endfor %}
+      <a class="small" href="{{ url_for('fw_edit', name=f.name) }}">Edit</a>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+<h2>Recent events</h2>
+{% include "events.html" %}
+{% endblock %}

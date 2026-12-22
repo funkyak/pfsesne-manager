@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ fw.name }} - pfSense Guard{% endblock %}
+{% block content %}
+<h1>{{ fw.name }}</h1>
+<p class="mono">{{ fw.user }}@{{ fw.host }}:{{ fw.port }}, mode {{ fw.mode }}, every {{ fw.every_sec }} s</p>
+<h2>Last check{% if fw.last_run %}: {{ fw.last_run }} UTC{% endif %}</h2>
+{% if fw.state %}<p><span class="tag {{ 'bad' if fw.state in alarm_states else 'good' }}">{{ fw.state }}</span></p><pre>{{ fw.detail }}</pre>{% else %}<p>Not checked yet.</p>{% endif %}
+<p>Evidence (each changed config) and backups are in the data folder: <span class="mono">firewalls/{{ fw.name }}/</span></p>
+<h2>Events</h2>
+{% include "events.html" %}
+<form method="post" action="{{ url_for('fw_action', name=fw.name, action='delete') }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Remove {{ fw.name }}</button>
+</form>
+{% endblock %}

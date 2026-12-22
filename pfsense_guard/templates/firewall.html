@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit ' ~ fw.name if fw else 'Add a firewall' }} - pfSense Guard{% endblock %}
+{% block content %}
+<h1>{{ 'Edit ' ~ fw.name if fw else 'Add a firewall' }}</h1>
+{% for e in errors %}<div class="banner error" role="alert">{{ e }}</div>{% endfor %}
+<form method="post" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="name">Name</label><input id="name" name="name" value="{{ form.name or '' }}" required>
+  <label for="host">Address (IPv4, IPv6 or host name)</label><input id="host" name="host" value="{{ form.host or '' }}" required>
+  <label for="port">SSH port</label><input id="port" name="port" value="{{ form.port }}" inputmode="numeric">
+  <label for="user">User (must be root on the firewall: admin, or a user with uid 0)</label><input id="user" name="user" value="{{ form.user }}">
+  <label for="key_file">SSH private key file in the container (recommended), e.g. /keys/pf01</label><input id="key_file" name="key_file" value="{{ form.key_file or '' }}">
+  <label for="password">Or a password {% if fw and fw.password_enc %}(one is stored: leave empty to keep it){% endif %}</label><input id="password" name="password" type="password" autocomplete="new-password">
+  <label for="mode">Mode</label>
+  <select id="mode" name="mode">{% for m in modes %}<option value="{{ m }}"{% if form.mode == m %} selected{% endif %}>{{ m }}</option>{% endfor %}</select>
+  <label for="every_sec">Check every (seconds, 30 or more)</label><input id="every_sec" name="every_sec" value="{{ form.every_sec }}" inputmode="numeric">
+  <label for="sessions_ok">Addresses or networks allowed to be logged in (one per line; the guard itself always is)</label>
+  <textarea id="sessions_ok" name="sessions_ok" rows="3">{{ form.sessions_ok or '' }}</textarea>
+  <label class="check"><input type="checkbox" name="blocklist" value="1"{% if form.blocklist %} checked{% endif %}> Gets the block list</label>
+  <button>Save</button>
+</form>
+{% endblock %}

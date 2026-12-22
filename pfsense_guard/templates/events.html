@@ -1,0 +1,12 @@
+{% if events %}
+<table>
+  <thead><tr><th>When (UTC)</th><th>Firewall</th><th>What</th></tr></thead>
+  <tbody>
+  {% for e in events %}
+  <tr><td class="nowrap">{{ e.at }}</td><td>{{ e.firewall }}</td>
+    <td><span class="tag {{ 'bad' if e.state in alarm_states else '' }}">{{ e.state }}</span>
+      <pre>{{ e.detail[:3000] }}</pre></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>None yet.</p>{% endif %}
